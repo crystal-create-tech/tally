@@ -21,7 +21,7 @@ def get_current_user(
     )
     try:
         user_id = decode_access_token(access_token)
-    except jwt.InvalidaTokenError:
+    except jwt.InvalidTokenError:
         raise credentials_error
     current_user = db_session.get(User, user_id)
     if current_user is None:
