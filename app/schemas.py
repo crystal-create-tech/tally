@@ -3,7 +3,7 @@ import zoneinfo
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.models import ShiftSource, UserRole
+from app.models import CaseSource, CaseStatus, ShiftSource, UserRole
 
 class ClockInRequest(BaseModel):
     source: ShiftSource = ShiftSource.MOBILE
@@ -58,4 +58,42 @@ class UserResponse(BaseModel):
     role: UserRole
     hourly_rate_cents: int
 
-    
+
+class CaseCreateRequest(BaseModel):
+    description: str = Field(min_length=1, max_length=5000)
+    employee_id: int | None = None
+
+
+class CaseDecisionRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class CaseEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    event_type: str
+    from_status: str | None
+    to_status: str | None
+    actor: str
+    payload: dict
+    created_at: datetime.datetime
+
+
+class CaseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    org_id: int
+    employee_id: int | None
+    source: CaseSource
+    description: str
+    status: CaseStatus
+    proposed_adjustment: dict | None
+    failure_reason: str | None
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+
+
+class CaseDetailResponse(CaseResponse):
+    events: list[CaseEventResponse]
