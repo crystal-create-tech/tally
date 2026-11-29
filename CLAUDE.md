@@ -19,3 +19,4 @@ Write the correct code. Guide me step by step, one small step at a time, and exp
 
 ## Follow-ups
 - Kiosk phase: clock-in source must be decided by the server based on how the request is authenticated, not by the client. The mobile endpoint should always record source=mobile. Update test_clock_in_records_requested_source accordingly.
+- Migrations run in the container entrypoint, which is only safe with a single API instance. With multiple replicas, run `alembic upgrade head` as a separate deployment step before starting the new API version.
