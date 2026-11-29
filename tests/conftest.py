@@ -9,11 +9,12 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from testcontainers.community.postgres import PostgresContainer
 
 from app.config import settings
-from app.database import Base, SessionLocal
+from app.database import Base, SessionLocal, build_engine
+from app.logging_config import JsonFormatter
 from app.main import app
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -35,7 +36,7 @@ def alembic_config(postgres_url):
 @pytest.fixture(scope="session")
 def database_engine(postgres_url, alembic_config):
     command.upgrade(alembic_config, "head")
-    test_engine = create_engine(postgres_url, pool_pre_ping=True)
+    test_engine = build_engine(postgres_url)
     SessionLocal.configure(bind=test_engine)
     yield test_engine
     test_engine.dispose()
@@ -47,6 +48,24 @@ def clean_database(database_engine):
     table_names = ", ".join(table.name for table in Base.metadata.sorted_tables)
     with database_engine.begin() as connection:
         connection.execute(text(f"TRUNCATE {table_names} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture
+def rejected_user_name(database_engine):
+    rejected_name = "Rejected By Test Constraint"
+    with database_engine.begin() as connection:
+        connection.execute(
+            text(f"ALTER TABLE users ADD CONSTRAINT test_rejects_user_name CHECK (name <> '{rejected_name}')")
+        )
+    yield rejected_name
+    with database_engine.begin() as connection:
+        connection.execute(text("ALTER TABLE users DROP CONSTRAINT test_rejects_user_name"))
+
+
+def logged_exception_text(caplog) -> str:
+    return "\n".join(
+        JsonFormatter().formatException(record.exc_info) for record in caplog.records if record.exc_info
+    )
 
 
 @pytest.fixture

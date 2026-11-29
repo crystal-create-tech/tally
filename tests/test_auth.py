@@ -5,13 +5,11 @@ from datetime import datetime, timedelta, timezone
 import jwt
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
 from app.main import app
 from app.security import create_access_token
-from tests.conftest import DEFAULT_PASSWORD, bearer_headers
+from tests.conftest import DEFAULT_PASSWORD, bearer_headers, logged_exception_text
 
 
 def signup_payload(admin_email: str = "owner@example.com", timezone_name: str = "America/Los_Angeles") -> dict:
@@ -165,18 +163,6 @@ def test_employee_cannot_create_user(api_client, employee_headers):
     assert create_response.status_code == 403
 
 
-@pytest.fixture
-def rejected_user_name(database_engine):
-    rejected_name = "Rejected By Test Constraint"
-    with database_engine.begin() as connection:
-        connection.execute(
-            text(f"ALTER TABLE users ADD CONSTRAINT test_rejects_user_name CHECK (name <> '{rejected_name}')")
-        )
-    yield rejected_name
-    with database_engine.begin() as connection:
-        connection.execute(text("ALTER TABLE users DROP CONSTRAINT test_rejects_user_name"))
-
-
 def test_signup_stores_email_lowercase(api_client):
     signup_response = api_client.post("/organizations/signup", json=signup_payload(admin_email="Owner@Example.COM"))
 
@@ -240,19 +226,25 @@ def test_create_user_rejects_email_differing_only_in_case(api_client, admin_head
     assert duplicate_response.status_code == 409
 
 
-def test_signup_does_not_report_other_integrity_errors_as_duplicate_email(api_client, rejected_user_name):
+def test_signup_does_not_report_other_integrity_errors_as_duplicate_email(api_client, caplog, rejected_user_name):
     payload_with_rejected_name = signup_payload() | {"admin_name": rejected_user_name}
 
-    with pytest.raises(IntegrityError, match="test_rejects_user_name"):
-        api_client.post("/organizations/signup", json=payload_with_rejected_name)
+    signup_response = api_client.post("/organizations/signup", json=payload_with_rejected_name)
+
+    assert signup_response.status_code == 500
+    assert signup_response.json()["detail"] == "Internal server error"
+    assert "test_rejects_user_name" in logged_exception_text(caplog)
 
 
 def test_create_user_does_not_report_other_integrity_errors_as_duplicate_email(
-    api_client, admin_headers, rejected_user_name
+    api_client, caplog, admin_headers, rejected_user_name
 ):
-    with pytest.raises(IntegrityError, match="test_rejects_user_name"):
-        api_client.post(
-            "/users",
-            headers=admin_headers,
-            json={"name": rejected_user_name, "email": "someone@example.com", "password": DEFAULT_PASSWORD},
-        )
+    create_response = api_client.post(
+        "/users",
+        headers=admin_headers,
+        json={"name": rejected_user_name, "email": "someone@example.com", "password": DEFAULT_PASSWORD},
+    )
+
+    assert create_response.status_code == 500
+    assert create_response.json()["detail"] == "Internal server error"
+    assert "test_rejects_user_name" in logged_exception_text(caplog)

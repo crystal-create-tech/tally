@@ -2,11 +2,16 @@ from fastapi import Depends, FastAPI
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db_session
+from app.logging_config import configure_logging
+from app.middleware import RequestContextMiddleware
 from app.routers import auth, exception_cases, organizations, shifts, users
 
+configure_logging(settings.log_level)
 
 app = FastAPI(title="Tally")
+app.add_middleware(RequestContextMiddleware)
 app.include_router(auth.router)
 app.include_router(organizations.router)
 app.include_router(users.router)

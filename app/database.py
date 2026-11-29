@@ -1,15 +1,20 @@
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config import settings
 
-engine = create_engine(
-    settings.database_url,
-    pool_size = 5,
-    max_overflow=10,
-    pool_pre_ping=True,
-)
+def build_engine(database_url: str) -> Engine:
+    return create_engine(
+        database_url,
+        pool_size=5,
+        max_overflow=10,
+        pool_pre_ping=True,
+        hide_parameters=True,
+    )
+
+
+engine = build_engine(settings.database_url)
 
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
