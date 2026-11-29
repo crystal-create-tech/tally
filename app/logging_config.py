@@ -9,9 +9,9 @@ current_request_id: ContextVar[str | None] = ContextVar("current_request_id", de
 
 BUILT_IN_RECORD_ATTRIBUTES = frozenset(
     vars(logging.LogRecord("", logging.INFO, "", 0, "", None, None))
-) | {"message", "asctime", "request_id"}
+) | {"message", "asctime", "request_id", "color_message"}
 
-UVICORN_LOGGER_NAMES = ("uvicorn", "uvicorn.error", "uvicorn.access")
+UVICORN_LOGGER_NAMES = ("uvicorn", "uvicorn.error")
 
 POSTGRES_DETAIL_LINE_PATTERN = re.compile(r"^(\s*DETAIL:).*$", re.MULTILINE)
 
@@ -61,3 +61,6 @@ def configure_logging(log_level: str) -> None:
         uvicorn_logger = logging.getLogger(uvicorn_logger_name)
         uvicorn_logger.handlers = []
         uvicorn_logger.propagate = True
+    uvicorn_access_logger = logging.getLogger("uvicorn.access")
+    uvicorn_access_logger.handlers = []
+    uvicorn_access_logger.propagate = False

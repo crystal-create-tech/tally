@@ -122,3 +122,25 @@ def test_logs_never_contain_passwords_hashes_or_tokens(api_client, caplog, rejec
     assert "test_rejects_user_name" in all_log_output
     for forbidden_text in [secret_password, access_token, "$argon2", "Authorization", "Bearer"]:
         assert forbidden_text not in all_log_output
+
+
+def test_uvicorn_access_log_is_silenced_in_favor_of_app_access_log():
+    uvicorn_access_logger = logging.getLogger("uvicorn.access")
+
+    assert uvicorn_access_logger.propagate is False
+    application_handlers = [
+        handler for handler in uvicorn_access_logger.handlers if not type(handler).__module__.startswith("_pytest")
+    ]
+    assert application_handlers == []
+
+
+def test_json_formatter_drops_uvicorn_color_message():
+    uvicorn_record = logging.getLogger("uvicorn.error").makeRecord(
+        "uvicorn.error", logging.INFO, __file__, 1, "Started server process [%d]", (1,), None,
+        extra={"color_message": "Started server process [\u001b[36m%d\u001b[0m]"},
+    )
+
+    log_entry = json.loads(JsonFormatter().format(uvicorn_record))
+
+    assert log_entry["message"] == "Started server process [1]"
+    assert "color_message" not in log_entry
