@@ -7,6 +7,8 @@ from app.config import settings
 
 password_hasher = PasswordHash.recommended()
 
+DUMMY_PASSWORD_HASH = password_hasher.hash("dummy-password-for-unknown-login-emails")
+
 def hash_password(plain_password: str) -> str:
     return password_hasher.hash(plain_password)
 

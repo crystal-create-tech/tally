@@ -18,5 +18,4 @@ Write the correct code. Guide me step by step, one small step at a time, and exp
 5. If you notice a problem outside the current task, mention it at the end instead of fixing it.
 
 ## Follow-ups
-- Login timing leaks which emails have accounts: `/auth/login` skips `verify_password` when the email is unknown, so it answers faster than for a wrong password. Fix by verifying against a dummy hash when no user matches.
 - Kiosk phase: clock-in source must be decided by the server based on how the request is authenticated, not by the client. The mobile endpoint should always record source=mobile. Update test_clock_in_records_requested_source accordingly.

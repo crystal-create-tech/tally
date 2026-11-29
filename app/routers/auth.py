@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db_session
 from app.models import User
 from app.schemas import TokenResponse, normalize_email
-from app.security import create_access_token, verify_password
+from app.security import DUMMY_PASSWORD_HASH, create_access_token, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -18,7 +18,9 @@ def login(
     matching_user = db_session.scalars(
         select(User).where(User.email == normalize_email(login_form.username))
     ).one_or_none()
-    if matching_user is None or not verify_password(login_form.password, matching_user.password_hash):
+    password_hash_to_check = matching_user.password_hash if matching_user else DUMMY_PASSWORD_HASH
+    password_matches = verify_password(login_form.password, password_hash_to_check)
+    if matching_user is None or not password_matches:
         raise HTTPException(
             status_code=401,
             detail="Incorrect email or password",

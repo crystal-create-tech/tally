@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.main import app
+from app.routers import auth
 from app.security import create_access_token
 from tests.conftest import DEFAULT_PASSWORD, bearer_headers, logged_exception_text
 
@@ -248,3 +249,22 @@ def test_create_user_does_not_report_other_integrity_errors_as_duplicate_email(
     assert create_response.status_code == 500
     assert create_response.json()["detail"] == "Internal server error"
     assert "test_rejects_user_name" in logged_exception_text(caplog)
+
+
+def test_login_with_unknown_email_still_verifies_a_password(api_client, monkeypatch):
+    verified_hashes = []
+    original_verify_password = auth.verify_password
+
+    def recording_verify_password(plain_password: str, password_hash: str) -> bool:
+        verified_hashes.append(password_hash)
+        return original_verify_password(plain_password, password_hash)
+
+    monkeypatch.setattr(auth, "verify_password", recording_verify_password)
+
+    login_response = api_client.post(
+        "/auth/login", data={"username": "nobody@example.com", "password": DEFAULT_PASSWORD}
+    )
+
+    assert login_response.status_code == 401
+    assert len(verified_hashes) == 1
+    assert verified_hashes[0].startswith("$argon2")
