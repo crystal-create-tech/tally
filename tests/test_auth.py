@@ -1,0 +1,159 @@
+from datetime import datetime, timedelta, timezone
+
+import jwt
+
+from app.config import settings
+from app.security import create_access_token
+from tests.conftest import DEFAULT_PASSWORD, bearer_headers
+
+
+def signup_payload(admin_email: str = "owner@example.com", timezone_name: str = "America/Los_Angeles") -> dict:
+    return {
+        "organization_name": "Signup Organization",
+        "timezone": timezone_name,
+        "admin_name": "Owner",
+        "admin_email": admin_email,
+        "admin_password": DEFAULT_PASSWORD,
+    }
+
+
+def test_signup_returns_token_for_admin(api_client):
+    signup_response = api_client.post("/organizations/signup", json=signup_payload())
+
+    assert signup_response.status_code == 201
+    current_user = api_client.get(
+        "/users/me", headers=bearer_headers(signup_response.json()["access_token"])
+    ).json()
+    assert current_user["email"] == "owner@example.com"
+    assert current_user["role"] == "admin"
+
+
+def test_signup_rejects_duplicate_email(api_client):
+    api_client.post("/organizations/signup", json=signup_payload())
+
+    duplicate_response = api_client.post("/organizations/signup", json=signup_payload())
+
+    assert duplicate_response.status_code == 409
+
+
+def test_signup_rejects_unknown_timezone(api_client):
+    signup_response = api_client.post(
+        "/organizations/signup", json=signup_payload(timezone_name="Mars/Olympus_Mons")
+    )
+
+    assert signup_response.status_code == 422
+
+
+def test_login_succeeds_with_correct_password(api_client, admin_headers):
+    login_response = api_client.post(
+        "/auth/login", data={"username": "admin@example.com", "password": DEFAULT_PASSWORD}
+    )
+
+    assert login_response.status_code == 200
+    assert login_response.json()["token_type"] == "bearer"
+
+
+def test_login_rejects_wrong_password(api_client, admin_headers):
+    login_response = api_client.post(
+        "/auth/login", data={"username": "admin@example.com", "password": "wrong-password"}
+    )
+
+    assert login_response.status_code == 401
+
+
+def test_login_rejects_unknown_email(api_client):
+    login_response = api_client.post(
+        "/auth/login", data={"username": "nobody@example.com", "password": DEFAULT_PASSWORD}
+    )
+
+    assert login_response.status_code == 401
+
+
+def test_protected_route_requires_token(api_client):
+    assert api_client.get("/users/me").status_code == 401
+
+
+def test_protected_route_rejects_malformed_token(api_client):
+    assert api_client.get("/users/me", headers=bearer_headers("not-a-jwt")).status_code == 401
+
+
+def test_protected_route_rejects_expired_token(api_client, admin_headers):
+    expired_token = jwt.encode(
+        {"sub": "1", "exp": datetime.now(timezone.utc) - timedelta(minutes=1)},
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+
+    assert api_client.get("/users/me", headers=bearer_headers(expired_token)).status_code == 401
+
+
+def test_protected_route_rejects_token_signed_with_other_key(api_client, admin_headers):
+    forged_token = jwt.encode(
+        {"sub": "1", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+        "attacker-secret-key-that-is-long-enough",
+        algorithm=settings.jwt_algorithm,
+    )
+
+    assert api_client.get("/users/me", headers=bearer_headers(forged_token)).status_code == 401
+
+
+def test_protected_route_rejects_token_for_missing_user(api_client):
+    missing_user_token = create_access_token(9999)
+
+    assert api_client.get("/users/me", headers=bearer_headers(missing_user_token)).status_code == 401
+
+
+def test_admin_creates_user_in_own_organization(api_client, admin_headers):
+    admin_user = api_client.get("/users/me", headers=admin_headers).json()
+
+    create_response = api_client.post(
+        "/users",
+        headers=admin_headers,
+        json={"name": "New Manager", "email": "new.manager@example.com", "password": DEFAULT_PASSWORD, "role": "manager"},
+    )
+
+    assert create_response.status_code == 201
+    assert create_response.json()["org_id"] == admin_user["org_id"]
+    assert create_response.json()["role"] == "manager"
+
+
+def test_create_user_rejects_duplicate_email(api_client, admin_headers):
+    duplicate_response = api_client.post(
+        "/users",
+        headers=admin_headers,
+        json={"name": "Copy", "email": "admin@example.com", "password": DEFAULT_PASSWORD},
+    )
+
+    assert duplicate_response.status_code == 409
+
+
+def test_manager_creates_employee(api_client, manager_headers):
+    create_response = api_client.post(
+        "/users",
+        headers=manager_headers,
+        json={"name": "New Employee", "email": "new.employee@example.com", "password": DEFAULT_PASSWORD},
+    )
+
+    assert create_response.status_code == 201
+    assert create_response.json()["role"] == "employee"
+
+
+def test_manager_cannot_create_manager(api_client, manager_headers):
+    create_response = api_client.post(
+        "/users",
+        headers=manager_headers,
+        json={"name": "Peer", "email": "peer@example.com", "password": DEFAULT_PASSWORD, "role": "manager"},
+    )
+
+    assert create_response.status_code == 403
+
+
+def test_employee_cannot_create_user(api_client, employee_headers):
+    create_response = api_client.post(
+        "/users",
+        headers=employee_headers,
+        json={"name": "Friend", "email": "friend@example.com", "password": DEFAULT_PASSWORD},
+    )
+
+    assert create_response.status_code == 403
+
