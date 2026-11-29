@@ -70,6 +70,7 @@ def lock_case(db_session: Session, case_id: int, org_id: int) -> ExceptionCase:
         select(ExceptionCase)
         .where(ExceptionCase.id == case_id, ExceptionCase.org_id == org_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     ).one_or_none()
     if locked_case is None:
         raise CaseNotFoundError(f"Case {case_id} not found")
