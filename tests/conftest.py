@@ -27,9 +27,13 @@ def postgres_url():
 
 
 @pytest.fixture(scope="session")
-def database_engine(postgres_url):
+def alembic_config(postgres_url):
     settings.database_url = postgres_url
-    alembic_config = Config(str(PROJECT_ROOT / "alembic.ini"))
+    return Config(str(PROJECT_ROOT / "alembic.ini"))
+
+
+@pytest.fixture(scope="session")
+def database_engine(postgres_url, alembic_config):
     command.upgrade(alembic_config, "head")
     test_engine = create_engine(postgres_url, pool_pre_ping=True)
     SessionLocal.configure(bind=test_engine)

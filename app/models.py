@@ -55,6 +55,9 @@ USERS_EMAIL_UNIQUE_INDEX = "ix_users_email"
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("email = lower(email)", name="users_email_lowercase"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
