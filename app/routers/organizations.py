@@ -2,8 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.database import get_db_session
-from app.models import Organization, User, UserRole
+from app.database import get_db_session, violated_constraint_name
+from app.models import USERS_EMAIL_UNIQUE_INDEX, Organization, User, UserRole
 from app.schemas import OrganizationSignupRequest, TokenResponse
 from app.security import create_access_token, hash_password
 
@@ -30,7 +30,9 @@ def sign_up_organization(
     db_session.add(admin_user)
     try:
         db_session.commit()
-    except IntegrityError:
+    except IntegrityError as error:
         db_session.rollback()
-        raise HTTPException(status_code=409, detail="Email is already registered")
+        if violated_constraint_name(error) == USERS_EMAIL_UNIQUE_INDEX:
+            raise HTTPException(status_code=409, detail="Email is already registered")
+        raise
     return TokenResponse(access_token=create_access_token(admin_user.id))

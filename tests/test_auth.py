@@ -1,8 +1,15 @@
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import jwt
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
+from app.main import app
 from app.security import create_access_token
 from tests.conftest import DEFAULT_PASSWORD, bearer_headers
 
@@ -157,3 +164,95 @@ def test_employee_cannot_create_user(api_client, employee_headers):
 
     assert create_response.status_code == 403
 
+
+@pytest.fixture
+def rejected_user_name(database_engine):
+    rejected_name = "Rejected By Test Constraint"
+    with database_engine.begin() as connection:
+        connection.execute(
+            text(f"ALTER TABLE users ADD CONSTRAINT test_rejects_user_name CHECK (name <> '{rejected_name}')")
+        )
+    yield rejected_name
+    with database_engine.begin() as connection:
+        connection.execute(text("ALTER TABLE users DROP CONSTRAINT test_rejects_user_name"))
+
+
+def test_signup_stores_email_lowercase(api_client):
+    signup_response = api_client.post("/organizations/signup", json=signup_payload(admin_email="Owner@Example.COM"))
+
+    current_user = api_client.get(
+        "/users/me", headers=bearer_headers(signup_response.json()["access_token"])
+    ).json()
+    assert current_user["email"] == "owner@example.com"
+
+
+def test_signup_rejects_email_differing_only_in_case(api_client):
+    api_client.post("/organizations/signup", json=signup_payload(admin_email="owner@example.com"))
+
+    duplicate_response = api_client.post("/organizations/signup", json=signup_payload(admin_email="Owner@Example.com"))
+
+    assert duplicate_response.status_code == 409
+
+
+def test_concurrent_signups_with_different_casing_create_one_account(database_engine):
+    email_variants = ["owner@example.com", "Owner@example.com", "OWNER@example.com", "oWnEr@example.com"]
+    start_barrier = threading.Barrier(len(email_variants), timeout=10)
+
+    def sign_up_after_barrier(admin_email: str) -> int:
+        with TestClient(app) as thread_client:
+            start_barrier.wait()
+            return thread_client.post(
+                "/organizations/signup", json=signup_payload(admin_email=admin_email)
+            ).status_code
+
+    with ThreadPoolExecutor(max_workers=len(email_variants)) as thread_pool:
+        status_codes = list(thread_pool.map(sign_up_after_barrier, email_variants))
+
+    assert sorted(status_codes) == [201] + [409] * (len(email_variants) - 1)
+
+
+def test_login_ignores_email_case_and_surrounding_whitespace(api_client, admin_headers):
+    login_response = api_client.post(
+        "/auth/login", data={"username": "  Admin@Example.COM ", "password": DEFAULT_PASSWORD}
+    )
+
+    assert login_response.status_code == 200
+
+
+def test_create_user_stores_email_lowercase(api_client, admin_headers):
+    create_response = api_client.post(
+        "/users",
+        headers=admin_headers,
+        json={"name": "Mixed Case", "email": "Mixed.Case@Example.com", "password": DEFAULT_PASSWORD},
+    )
+
+    assert create_response.status_code == 201
+    assert create_response.json()["email"] == "mixed.case@example.com"
+
+
+def test_create_user_rejects_email_differing_only_in_case(api_client, admin_headers):
+    duplicate_response = api_client.post(
+        "/users",
+        headers=admin_headers,
+        json={"name": "Copy", "email": "ADMIN@example.com", "password": DEFAULT_PASSWORD},
+    )
+
+    assert duplicate_response.status_code == 409
+
+
+def test_signup_does_not_report_other_integrity_errors_as_duplicate_email(api_client, rejected_user_name):
+    payload_with_rejected_name = signup_payload() | {"admin_name": rejected_user_name}
+
+    with pytest.raises(IntegrityError, match="test_rejects_user_name"):
+        api_client.post("/organizations/signup", json=payload_with_rejected_name)
+
+
+def test_create_user_does_not_report_other_integrity_errors_as_duplicate_email(
+    api_client, admin_headers, rejected_user_name
+):
+    with pytest.raises(IntegrityError, match="test_rejects_user_name"):
+        api_client.post(
+            "/users",
+            headers=admin_headers,
+            json={"name": rejected_user_name, "email": "someone@example.com", "password": DEFAULT_PASSWORD},
+        )

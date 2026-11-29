@@ -50,6 +50,9 @@ class Organization(Base):
     )
 
 
+USERS_EMAIL_UNIQUE_INDEX = "ix_users_email"
+
+
 class User(Base):
     __tablename__ = "users"
 

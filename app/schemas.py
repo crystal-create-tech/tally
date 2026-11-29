@@ -1,9 +1,18 @@
 import datetime
 import zoneinfo
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models import CaseSource, CaseStatus, ShiftSource, UserRole
+
+
+def normalize_email(raw_email: str) -> str:
+    return raw_email.strip().lower()
+
+
+NormalizedEmail = Annotated[EmailStr, AfterValidator(normalize_email)]
+
 
 class ClockInRequest(BaseModel):
     source: ShiftSource = ShiftSource.MOBILE
@@ -28,7 +37,7 @@ class OrganizationSignupRequest(BaseModel):
     organization_name: str = Field(min_length=1, max_length=200)
     timezone: str = "America/Los_Angeles"
     admin_name: str = Field(min_length=1, max_length=200)
-    admin_email: EmailStr
+    admin_email: NormalizedEmail
     admin_password: str = Field(min_length=8)
 
 
@@ -42,7 +51,7 @@ class OrganizationSignupRequest(BaseModel):
 
 class UserCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    email: EmailStr
+    email: NormalizedEmail
     password: str = Field(min_length=8)
     role: UserRole = UserRole.EMPLOYEE
     hourly_rate_cents: int = Field(default=0, ge=0)

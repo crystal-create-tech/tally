@@ -2,9 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.database import get_db_session
+from app.database import get_db_session, violated_constraint_name
 from app.dependencies import get_current_user, require_role
-from app.models import User, UserRole
+from app.models import USERS_EMAIL_UNIQUE_INDEX, User, UserRole
 from app.schemas import UserCreateRequest, UserResponse
 from app.security import hash_password
 
@@ -33,9 +33,11 @@ def create_user(
     db_session.add(new_user)
     try:
         db_session.commit()
-    except IntegrityError:
+    except IntegrityError as error:
         db_session.rollback()
-        raise HTTPException(status_code=409, detail="Email is already registered")
+        if violated_constraint_name(error) == USERS_EMAIL_UNIQUE_INDEX:
+            raise HTTPException(status_code=409, detail="Email is already registered")
+        raise
     db_session.refresh(new_user)
     return new_user
 

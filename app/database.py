@@ -1,4 +1,5 @@
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config import settings
@@ -21,3 +22,7 @@ def get_db_session():
         yield db_session
     finally:
         db_session.close()
+
+
+def violated_constraint_name(integrity_error: IntegrityError) -> str | None:
+    return integrity_error.orig.diag.constraint_name
