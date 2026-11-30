@@ -1,9 +1,11 @@
 from dataclasses import dataclass
 from typing import Any, Callable
+from pydantic import BaseModel
 
 from app.agent.model_client import ToolCall, ToolDefinition
 
 ToolHandler = Callable[[dict[str, Any]], dict[str, Any]]
+
 
 class UnknownToolError(Exception):
     pass
@@ -32,3 +34,20 @@ class ToolRegistry:
         if registered_tool is None:
             raise UnknownToolError(tool_call.tool_name)
         return registered_tool.handler(tool_call.arguments)
+
+
+@dataclass(frozen=True)
+class SubmissionTool:
+    definition: ToolDefinition
+    schema_model: type[BaseModel]
+
+
+def build_submission_tool(name: str, description: str, schema_model: type[BaseModel]) -> SubmissionTool:
+    return SubmissionTool(
+        definition=ToolDefinition(
+            name=name,
+            description=description,
+            parameters_schema=schema_model.model_json_schema(),
+        ),
+        schema_model=schema_model,
+    )
