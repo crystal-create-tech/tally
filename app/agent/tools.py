@@ -1,10 +1,12 @@
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar
+
 from pydantic import BaseModel
 
 from app.agent.model_client import ToolCall, ToolDefinition
 
 ToolHandler = Callable[[dict[str, Any]], dict[str, Any]]
+ArgumentsModel = TypeVar("ArgumentsModel", bound=BaseModel)
 
 
 class UnknownToolError(Exception):
@@ -40,6 +42,7 @@ class ToolRegistry:
 class SubmissionTool:
     definition: ToolDefinition
     schema_model: type[BaseModel]
+    check_business_rules: Callable[[BaseModel], list[dict[str, str]]] | None = None
 
 
 def build_submission_tool(name: str, description: str, schema_model: type[BaseModel]) -> SubmissionTool:
@@ -50,4 +53,23 @@ def build_submission_tool(name: str, description: str, schema_model: type[BaseMo
             parameters_schema=schema_model.model_json_schema(),
         ),
         schema_model=schema_model,
+    )
+
+
+def build_tool(
+    name: str,
+    description: str,
+    arguments_model: type[ArgumentsModel],
+    handler: Callable[[ArgumentsModel], dict[str, Any]],
+) -> RegisteredTool:
+    def validate_then_handle(raw_arguments: dict[str, Any]) -> dict[str, Any]:
+        return handler(arguments_model.model_validate(raw_arguments))
+
+    return RegisteredTool(
+        definition=ToolDefinition(
+            name=name,
+            description=description,
+            parameters_schema=arguments_model.model_json_schema(),
+        ),
+        handler=validate_then_handle,
     )
